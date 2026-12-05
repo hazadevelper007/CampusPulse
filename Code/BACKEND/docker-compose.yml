@@ -1,0 +1,57 @@
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: campuspulse
+      MYSQL_USER: ${MYSQL_USER:-campuspulse}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in Code/BACKEND/.env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in Code/BACKEND/.env}
+    volumes:
+      - campuspulse_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping --host=127.0.0.1 --user=root --password=\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: Code/BACKEND/Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      TZ: ${TZ:-Asia/Karachi}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: campuspulse
+      DB_USER: ${MYSQL_USER:-campuspulse}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in Code/BACKEND/.env}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in Code/BACKEND/.env}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD in Code/BACKEND/.env}
+      BOOTSTRAP_ASSISTANT_PASSWORD: ${BOOTSTRAP_ASSISTANT_PASSWORD:?Set BOOTSTRAP_ASSISTANT_PASSWORD in Code/BACKEND/.env}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    command:
+      - /bin/sh
+      - -c
+      - python init_db.py && exec gunicorn --bind 0.0.0.0:8000 --workers 2 --access-logfile - --error-logfile - wsgi:app
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  campuspulse_mysql:
